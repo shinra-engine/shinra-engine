@@ -85,6 +85,36 @@ fn should_skip_render(remaining: Option<Duration>, last_cost: Duration) -> bool 
     remaining.is_some_and(|r| r < last_cost)
 }
 
+/// Resolve this tick's displayed resolution from whatever `reply` the render
+/// worker handed back and whether this tick's own snapshot send succeeded.
+///
+/// A reply waiting at the start of a tick belongs to an *earlier* tick's
+/// send — the worker's reply channel always lags the request channel by at
+/// least one render (`render_worker.rs`'s channels are each bound to 1, and
+/// the worker's `recv()` frees the request slot before it starts rendering,
+/// so a later send can succeed while an earlier request is still in
+/// flight). So `inflight_screen` must be read — and taken — for that reply
+/// before this tick's own `sent` overwrites it with `screen`; reversing the
+/// order stamps `shown` with the wrong tick's resolution for one frame after
+/// any resize (task-291 introduced `inflight_screen` but left the two
+/// touches in that reversed order).
+///
+/// Pulled out of the loop for the same reason `advance_steps` is: a
+/// deterministic unit test, without a real render thread's timing.
+fn resolve_shown(
+    inflight_screen: &mut Option<(u32, u32)>,
+    shown: (u32, u32),
+    got_picture: bool,
+    sent: bool,
+    screen: (u32, u32),
+) -> (u32, u32) {
+    let shown = if got_picture { inflight_screen.take().unwrap_or(shown) } else { shown };
+    if sent {
+        *inflight_screen = Some(screen);
+    }
+    shown
+}
+
 pub fn run(mut deck: Deck, opt: Options) -> Result<()> {
     let mut term = Terminal::enter()?;
     let mut rt = RTerminal::new(CrosstermBackend::new(std::io::stdout()))?;
@@ -259,18 +289,24 @@ pub fn run(mut deck: Deck, opt: Options) -> Result<()> {
         // alone whenever nothing new has arrived — same visual result as the
         // old time-budget skip, now arising from the worker still being busy
         // (a full channel) instead of a guess about render cost.
-        match command::read(&live.vm.meta, live.vm.bytes()) {
-            Ok((cmds, _)) => {
-                let sent = live.render.try_send_snapshot(live.vm.meta.clone(), live.vm.world.clone(), live.vm.bytes().to_vec(), cmds);
-                inflight_screen = if sent { Some(screen) } else { inflight_screen };
+        // Read whatever reply is waiting before sending this tick's snapshot:
+        // that reply belongs to an earlier tick, so `resolve_shown` must
+        // resolve it against `inflight_screen`'s old value before the send
+        // below overwrites it with this tick's `screen`.
+        let reply = live.render.try_recv_reply();
+        let got_picture = matches!(reply, Some(RenderReply::Picture(_)));
+        let sent = match command::read(&live.vm.meta, live.vm.bytes()) {
+            Ok((cmds, _)) => live.render.try_send_snapshot(live.vm.meta.clone(), live.vm.world.clone(), live.vm.bytes().to_vec(), cmds),
+            Err(e) => {
+                ide.note(format!("commands: {e:#}"));
+                false
             }
-            Err(e) => ide.note(format!("commands: {e:#}")),
-        }
-        match live.render.try_recv_reply() {
+        };
+        shown = resolve_shown(&mut inflight_screen, shown, got_picture, sent, screen);
+        match reply {
             Some(RenderReply::Picture(p)) => {
                 live.cache_render();
                 picture = p;
-                shown = inflight_screen.take().unwrap_or(shown);
             }
             Some(RenderReply::TimedOut) => handle_render_timeout(&mut live, &mut ide),
             Some(RenderReply::Failed(e)) => {
