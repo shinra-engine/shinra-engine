@@ -7,8 +7,8 @@ use anyhow::{bail, Context, Result};
 use se_contract::layout::Ty;
 use se_vm::world::Meta;
 
-/// `MeshVertex`: position then normal, both vec3.
-pub const MESH_STRIDE: u64 = 24;
+/// `MeshVertex`: position (vec3), normal (vec3), then uv (vec2).
+pub const MESH_STRIDE: u64 = 32;
 
 fn vertex_format(ty: Ty) -> Result<wgpu::VertexFormat> {
     Ok(match ty {
@@ -40,9 +40,14 @@ pub(crate) fn build(
     format: wgpu::TextureFormat,
     depth: bool,
 ) -> Result<wgpu::RenderPipeline> {
+    // wgpu's default `max_vertex_attributes` is 16 (locations 0..15), so the
+    // third mesh field takes location 13 rather than 16 — freed by shrinking
+    // the instance-field cap below (see `emit_wgsl.rs`) instead of raising
+    // the device's requested limits.
     let mesh_attrs = [
         wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 14 },
         wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 12, shader_location: 15 },
+        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 24, shader_location: 13 },
     ];
     let mut attrs: Vec<wgpu::VertexAttribute> = Vec::new();
     let mut stride = 0u64;
