@@ -90,15 +90,11 @@ pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth3
 
 impl Gpu {
     /// `shader` is `contract.wgsl` followed by the module's own `se.wgsl`, so
-    /// the shader's instance input is the component record itself.
-    pub fn new(
-        meta: &Meta,
-        shader: &str,
-        width: u32,
-        height: u32,
-    ) -> Result<Gpu> {
-        command::check_layout(meta)?;
-
+    /// the shader's instance input is the component record itself. wasm32
+    /// awaits directly (no blocking escape hatch there); both hand off to
+    /// `build()`, identical on every target.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn new(meta: &Meta, shader: &str, width: u32, height: u32) -> Result<Gpu> {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
         let adapter =
             pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
@@ -106,6 +102,24 @@ impl Gpu {
         let adapter_name = adapter.get_info().name.clone();
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))?;
+        Self::build(meta, shader, width, height, adapter_name, device, queue)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub async fn new(meta: &Meta, shader: &str, width: u32, height: u32) -> Result<Gpu> {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions::default()).await
+            .map_err(|e| anyhow::anyhow!("no WebGPU adapter: {e:?}"))?;
+        let adapter_name = adapter.get_info().name.clone();
+        let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default()).await?;
+        Self::build(meta, shader, width, height, adapter_name, device, queue)
+    }
+
+    fn build(
+        meta: &Meta, shader: &str, width: u32, height: u32,
+        adapter_name: String, device: wgpu::Device, queue: wgpu::Queue,
+    ) -> Result<Gpu> {
+        command::check_layout(meta)?;
 
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("contract.wgsl + se.wgsl"),
