@@ -1,0 +1,19 @@
+<!doctype html>
+<!--
+  Minimal harness for se-web (story-305 T4): loads se-web's wasm-bindgen
+  glue, se-web's own compiled wasm, and one example game's build output,
+  then drives Game.tick() from requestAnimationFrame. See README.md in
+  this directory for how to produce the files main.js fetches -- nothing
+  here builds a game; this crate only ever drives the host.
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>se-web harness</title>
+  </head>
+  <body style="margin:0;background:#111">
+    <canvas id="canvas" width="320" height="180"></canvas>
+    <pre id="status" style="color:#8f8;font-family:monospace"></pre>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

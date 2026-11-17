@@ -23,3 +23,10 @@ web/games/
 web/pkg/
 # Compiled wasm modules are always build output.
 *.wasm
+# se-web's own wasm-bindgen glue and whichever game's `shinra build` output
+# the harness is pointed at (see crates/se-web/www/README.md) -- both are
+# build output, like target/shinra/ above.
+crates/se-web/www/se_web.js
+crates/se-web/www/se_web.d.ts
+crates/se-web/www/se_web_bg.wasm.d.ts
+crates/se-web/www/build/
