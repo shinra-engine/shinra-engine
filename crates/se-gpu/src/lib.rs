@@ -85,13 +85,13 @@ pub const UNIFORM_BYTES: u32 = 256;
 /// `TARGET`/`WATCH`, not empirically measured the way `DEFAULT_FUEL` was.
 pub const GPU_BUDGET: Duration = Duration::from_secs(2);
 
-pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+/// Shared by every pipeline/target; `se-web` checks a surface against this.
+pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 impl Gpu {
-    /// `shader` is `contract.wgsl` followed by the module's own `se.wgsl`, so
-    /// the shader's instance input is the component record itself. wasm32
-    /// awaits directly (no blocking escape hatch there); both hand off to
+    /// `shader` is `contract.wgsl` followed by the module's own `se.wgsl`.
+    /// wasm32 awaits directly (no blocking escape hatch); both hand off to
     /// `build()`, identical on every target.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn new(meta: &Meta, shader: &str, width: u32, height: u32) -> Result<Gpu> {
@@ -115,7 +115,9 @@ impl Gpu {
         Self::build(meta, shader, width, height, adapter_name, device, queue)
     }
 
-    fn build(
+    /// Everything past adapter/device acquisition. `pub` since `se-web`
+    /// acquires its own `compatible_surface` device and hands it here.
+    pub fn build(
         meta: &Meta, shader: &str, width: u32, height: u32,
         adapter_name: String, device: wgpu::Device, queue: wgpu::Queue,
     ) -> Result<Gpu> {

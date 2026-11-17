@@ -1,0 +1,22 @@
+[package]
+name = "se-web"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+se-vm.workspace = true
+se-gpu.workspace = true
+anyhow.workspace = true
+
+# wasm-bindgen's DOM/JS bindings only exist for wasm32 at all (and this
+# crate's whole content is cfg(target_arch = "wasm32")'d out otherwise, see
+# lib.rs), so these never compile, link, or weigh anything on native.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu.workspace = true
+js-sys.workspace = true
+web-sys = { workspace = true, features = ["HtmlCanvasElement"] }
+wasm-bindgen = "0.2.100"
+wasm-bindgen-futures = "0.4.43"

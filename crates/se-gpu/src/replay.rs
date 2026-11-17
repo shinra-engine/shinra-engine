@@ -46,7 +46,27 @@ impl Gpu {
         cmds: &[Command],
     ) -> Result<Report> {
         let start = Instant::now();
-        let result = self.replay_inner(meta, world, mem, cmds);
+        let result = self.replay_inner(meta, world, mem, cmds, None);
+        self.last_cost.set(start.elapsed());
+        result
+    }
+
+    /// Like [`replay`](Self::replay), but target 0 presents straight to
+    /// `surface_view` (a swapchain/surface texture's view) instead of
+    /// `self.target`'s offscreen texture, and skips the CPU readback
+    /// entirely — the browser compositor presents the surface itself, so
+    /// nothing here ever copies a frame's pixels out to the CPU. The caller
+    /// (`se-web`) calls `surface_texture.present()` once this returns.
+    pub fn replay_to_surface(
+        &mut self,
+        meta: &Meta,
+        world: &World,
+        mem: &[u8],
+        cmds: &[Command],
+        surface_view: &wgpu::TextureView,
+    ) -> Result<Report> {
+        let start = Instant::now();
+        let result = self.replay_inner(meta, world, mem, cmds, Some(surface_view));
         self.last_cost.set(start.elapsed());
         result
     }
@@ -57,6 +77,7 @@ impl Gpu {
         world: &World,
         mem: &[u8],
         cmds: &[Command],
+        present: Option<&wgpu::TextureView>,
     ) -> Result<Report> {
         let mut report = Report::default();
         let (groups, draws) = group_passes(cmds)?;
@@ -79,7 +100,10 @@ impl Gpu {
         // immutably (pipelines, instance buffer) for as long as it is open.
         let views: Vec<wgpu::TextureView> = groups
             .iter()
-            .map(|g| self.target_view(g.target).clone())
+            .map(|g| match (g.target, present) {
+                (0, Some(p)) => p.clone(),
+                _ => self.target_view(g.target).clone(),
+            })
             .collect();
         let (depths, draw_depth) = pass::resolve_depth(self, &groups, draws.len())?;
 
@@ -251,27 +275,32 @@ impl Gpu {
             self.copy_history(&mut enc, id);
         }
 
-        enc.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: &self.target.texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &self.target.readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(self.target.row_bytes),
-                    rows_per_image: Some(self.target.height),
+        // A surface present has nowhere to read pixels back to on the CPU,
+        // and nothing needs it to: the browser compositor presents the
+        // surface texture directly once `queue.submit` below finishes.
+        if present.is_none() {
+            enc.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.target.texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
                 },
-            },
-            wgpu::Extent3d {
-                width: self.target.width,
-                height: self.target.height,
-                depth_or_array_layers: 1,
-            },
-        );
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &self.target.readback,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(self.target.row_bytes),
+                        rows_per_image: Some(self.target.height),
+                    },
+                },
+                wgpu::Extent3d {
+                    width: self.target.width,
+                    height: self.target.height,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
         self.queue.submit([enc.finish()]);
         Ok(report)
     }
