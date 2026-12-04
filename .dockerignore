@@ -1,3 +1,6 @@
 target/
 .git/
 .tmp/
+web/pkg/
+web/games/
+dist/

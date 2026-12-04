@@ -29,6 +29,13 @@ python3 -m http.server -d web 8765
 Open `http://localhost:8765/?game=game1`. `&render=ghost` picks a render
 module; `&frames=30` runs that many frames and stops, as `shinra shot` does.
 
+## Releases and hosting
+
+Pushing a `v*` tag runs the tests, then publishes
+`shinra-linux-x86_64.tar.gz` as a GitHub release. A games repository unpacks it
+and runs `scripts/site.sh <games-dir> <out-dir>` to get a static site;
+`shinra-engine/demo` does this and deploys to GitHub Pages.
+
 ## Android
 
 ```bash

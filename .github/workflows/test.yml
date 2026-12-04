@@ -1,0 +1,15 @@
+name: Test
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test with Docker
+        run: docker buildx build --target test .

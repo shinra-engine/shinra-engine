@@ -23,7 +23,8 @@ fi
 
 # Where the example games are. The engine tests that load a real game read it from
 # SHINRA_EXAMPLES, so it is set before they run, not after.
-EXAMPLES=${EXAMPLES:-../shinra-examples}
+# Absolute: cargo runs each test from its crate directory, not from here.
+EXAMPLES=$(cd "${EXAMPLES:-../shinra-examples}" && pwd)
 export SHINRA_EXAMPLES="$EXAMPLES"
 
 cargo build -p se-cli

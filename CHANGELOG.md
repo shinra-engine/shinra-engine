@@ -13,7 +13,20 @@ coincidental). Dates are the commits' own. Newest first.
 
 ## [Unreleased]
 
-Nothing pending beyond 0.24.0 — this is the tip of `HEAD`.
+Nothing yet.
+
+## [0.30.0] — 2026-12-04 — First release, and the browser host
+
+The first version `Cargo.toml` carries as a real number; 0.25 to 0.29 are not
+used.
+
+### Added
+- `se-web`: games run in a browser on wgpu's WebGPU backend, using the same
+  `se-vm` and `se-gpu` as native (`docs/web.md`, `scripts/web.sh`).
+
+### Changed
+- `se-gpu` can be constructed asynchronously, present to a surface and read
+  back without blocking. Native behaviour is unchanged.
 
 ---
 ## Era 3 — post-MCDV feature work (2026-11-03 – now)

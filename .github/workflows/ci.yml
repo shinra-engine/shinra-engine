@@ -15,7 +15,7 @@ jobs:
       # Sibling layout: the script reads ../shinra-examples.
       - uses: actions/checkout@v4
         with:
-          repository: shinra-engine/shinra-examples
+          repository: shinra-engine/demo
           path: shinra-examples
 
       # Same version and target as the Dockerfile; do not lower it.
