@@ -12,6 +12,17 @@
 ### Fixed
 - `se::asset!` stored every asset twice, doubling each asset module.
 
+## [0.30.2] — 2026-12-04
+
+### Changed
+- The web host switches games without reloading the page, keeps fetched files,
+  and downloads the next and previous games in the background.
+- The engine and a game's files download at the same time.
+- The Dockerfile's `test` stage clones `shinra-examples`.
+
+### Fixed
+- `se::asset!` stored every asset twice, doubling each asset module.
+
 ## [0.30.1] — 2026-12-04
 
 ### Changed
