@@ -61,6 +61,8 @@ fn the_toolchain_installs_the_target_where_tests_run() {
     let root = crates_dir().join("..");
     let docker = std::fs::read_to_string(root.join("Dockerfile")).expect("Dockerfile");
     assert!(docker.contains(&format!("rustup target add {TARGET}")), "Dockerfile lacks {TARGET}");
-    let ci = std::fs::read_to_string(root.join(".github/workflows/ci.yml")).expect("ci.yml");
-    assert!(ci.contains(TARGET), "ci.yml lacks {TARGET}");
+    // CI is the Dockerfile's `test` stage, so the line above covers it as long
+    // as the workflow builds that stage.
+    let ci = std::fs::read_to_string(root.join(".github/workflows/test.yml")).expect("test.yml");
+    assert!(ci.contains("--target test"), "test.yml does not run the Dockerfile's test stage");
 }
