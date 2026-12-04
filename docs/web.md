@@ -34,7 +34,8 @@ module; `&frames=30` runs that many frames and stops, as `shinra shot` does.
 Pushing a `v*` tag runs the tests, then publishes
 `shinra-linux-x86_64.tar.gz` as a GitHub release. A games repository unpacks it
 and runs `scripts/site.sh <games-dir> <out-dir>` to get a static site;
-`shinra-engine/demo` does this and deploys to GitHub Pages.
+`shinra-engine/shinra-examples` does this and deploys to
+https://shinra-engine.github.io/shinra-examples/.
 
 ## Android
 

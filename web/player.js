@@ -44,27 +44,60 @@ canvas.onpointerup = canvas.onpointercancel = () => { mouse.down = false; };
 // What an automated check reads.
 const se = window.se = { ready: false, error: null };
 
-async function bytes(path) {
-  const r = await fetch(path, { cache: 'no-store' });
-  if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
-  return new Uint8Array(await r.arrayBuffer());
+// Each file is fetched once per page; the preloader and the player share it.
+// `no-cache` revalidates, so a reload picks up a new deployment.
+const files = new Map();
+function bytes(path) {
+  let f = files.get(path);
+  if (!f) {
+    f = fetch(path, { cache: 'no-cache' }).then(async r => {
+      if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
+      return new Uint8Array(await r.arrayBuffer());
+    });
+    f.catch(() => files.delete(path));
+    files.set(path, f);
+  }
+  return f;
 }
 
-async function main() {
-  const games = JSON.parse(new TextDecoder().decode(await bytes('games/index.json')));
-  const at = Math.max(0, games.findIndex(g => g.name === query.get('game')));
-  const game = games[at];
-  $('name').textContent = game.name;
-  // The "swipe": a different game is a different contract, so start over.
-  const go = d => { location.search = '?game=' + games[(at + d + games.length) % games.length].name; };
-  $('prev').onclick = () => go(-1);
-  $('next').onclick = () => go(1);
+const renderOf = game => game.render.find(r => r === query.get('render')) ?? game.render[0];
 
-  if (!navigator.gpu) throw new Error('this browser has no WebGPU');
-  await init();
+// Every file `start` reads for a game.
+const filesOf = game => ['contract.wasm', 'contract.wgsl', `game/${game.game[0]}.wasm`, 'process/process.wasm',
+  `render/${renderOf(game)}.wasm`, ...game.assets.map(a => `asset/${a}.wasm`)].map(f => `games/${game.name}/${f}`);
+
+// One file at a time, so the game being played keeps the bandwidth it needs.
+// A failure here is left for `start` to report if that game is opened.
+async function preload(games) {
+  for (const path of games.flatMap(filesOf)) await bytes(path).catch(() => {});
+}
+
+let games = [], at = 0;
+// `turn` goes up on every switch; a running game stops when it is not its own.
+let turn = 0, running = Promise.resolve();
+// The engine's own wasm, loading while the first game's files do.
+let engine;
+
+async function start(mine) {
+  const game = games[at];
+  const neighbours = [1, -1].map(d => games[(at + d + games.length) % games.length]).filter(g => g !== game);
+  $('name').textContent = game.name;
+  $('status').textContent = 'loading…';
+  await Promise.all([engine, ...filesOf(game).map(bytes)]);
+  if (mine !== turn) return;
   const dir = `games/${game.name}/`;
   const player = new Player(await bytes(dir + 'contract.wasm'));
-  const render = game.render.find(r => r === query.get('render')) ?? game.render[0];
+  try {
+    await play(mine, game, player, neighbours);
+  } finally {
+    if (se.player === player) se.player = null;
+    player.free();
+  }
+}
+
+async function play(mine, game, player, neighbours) {
+  const dir = `games/${game.name}/`;
+  const render = renderOf(game);
   player.load('game', game.game[0], await bytes(`${dir}game/${game.game[0]}.wasm`));
   player.load('process', 'process', await bytes(dir + 'process/process.wasm'));
   player.load('render', render, await bytes(`${dir}render/${render}.wasm`));
@@ -87,33 +120,65 @@ async function main() {
   }
 
   let last = performance.now(), shown = 0, cpu = 0, total = 0, since = last;
-  const tick = async now => {
-    try {
-      const dt = Math.max(0, now - last) / 1000;
-      last = now;
-      const t0 = performance.now();
-      const steps = player.frame(dt, held | tapped, mouse.x, mouse.y, mouse.down || mouse.tapped);
-      const t1 = performance.now();
-      if (steps) { tapped = 0; mouse.tapped = false; }
-      await player.done();
-      cpu += t1 - t0;
-      total += performance.now() - t0;
-      shown++;
-      if (now - since >= 1000) {
-        se.stats = { fps: shown * 1000 / (now - since), cpuMs: cpu / shown, frameMs: total / shown,
-          frames: player.frames(), gpuErrors: player.gpu_errors() };
-        status(`${se.stats.fps.toFixed(1)} fps  cpu ${se.stats.cpuMs.toFixed(1)} ms  with gpu ${se.stats.frameMs.toFixed(1)} ms  step ${se.stats.frames}`);
-        shown = cpu = total = 0;
-        since = now;
-      }
-      se.ready = true;
-      requestAnimationFrame(tick);
-    } catch (e) {
-      fail(e);
-    }
-  };
   status('running');
-  requestAnimationFrame(tick);
+  while (mine === turn) {
+    const now = await new Promise(requestAnimationFrame);
+    if (mine !== turn) break;
+    const dt = Math.max(0, now - last) / 1000;
+    last = now;
+    const t0 = performance.now();
+    const steps = player.frame(dt, held | tapped, mouse.x, mouse.y, mouse.down || mouse.tapped);
+    const t1 = performance.now();
+    if (steps) { tapped = 0; mouse.tapped = false; }
+    await player.done();
+    cpu += t1 - t0;
+    total += performance.now() - t0;
+    shown++;
+    if (now - since >= 1000) {
+      se.stats = { fps: shown * 1000 / (now - since), cpuMs: cpu / shown, frameMs: total / shown,
+        frames: player.frames(), gpuErrors: player.gpu_errors() };
+      status(`${se.stats.fps.toFixed(1)} fps  cpu ${se.stats.cpuMs.toFixed(1)} ms  with gpu ${se.stats.frameMs.toFixed(1)} ms  step ${se.stats.frames}`);
+      shown = cpu = total = 0;
+      since = now;
+    }
+    if (!se.ready) {
+      se.ready = true;
+      // This game is on screen: fetch the ones a swipe would open.
+      preload(neighbours).then(() => { if (mine === turn) se.preloaded = neighbours.map(g => g.name); });
+    }
+  }
+}
+
+// Stop the running game, then start the current one: one at a time, so two
+// games never hold the canvas together.
+function open() {
+  const mine = ++turn;
+  Object.assign(se, { ready: false, error: null, stats: null, preloaded: null });
+  held = tapped = 0;
+  running = running.then(() => (mine === turn ? start(mine) : undefined)).catch(fail);
+}
+
+// The "swipe": a different game is a different contract, so a new Player.
+function go(d) {
+  at = (at + d + games.length) % games.length;
+  history.pushState(null, '', '?game=' + games[at].name);
+  open();
+}
+
+const pick = () => {
+  const name = new URLSearchParams(location.search).get('game');
+  at = Math.max(0, games.findIndex(g => g.name === name));
+  open();
+};
+
+async function main() {
+  games = JSON.parse(new TextDecoder().decode(await bytes('games/index.json')));
+  $('prev').onclick = () => go(-1);
+  $('next').onclick = () => go(1);
+  addEventListener('popstate', pick);
+  if (!navigator.gpu) throw new Error('this browser has no WebGPU');
+  engine = init();
+  pick();
 }
 
 function fail(e) {
