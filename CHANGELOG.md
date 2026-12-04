@@ -15,6 +15,12 @@ coincidental). Dates are the commits' own. Newest first.
 
 Nothing yet.
 
+## [0.30.1] — 2026-12-04
+
+### Changed
+- GitHub Actions run on tag push only: `ci.yml` is gone, and `Test` runs the
+  same `scripts/ci.sh`.
+
 ## [0.30.0] — 2026-12-04 — First release, and the browser host
 
 The first version `Cargo.toml` carries as a real number; 0.25 to 0.29 are not
