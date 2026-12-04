@@ -15,11 +15,12 @@ pub fn asset(path: LitStr) -> syn::Result<TokenStream> {
     let lit = LitStr::new(&value, Span::call_site());
     let n = kind.len();
     let bytes = syn::LitByteStr::new(kind.as_bytes(), Span::call_site());
+    // No `#[used]`: on wasm it keeps a second copy of the bytes in a data
+    // segment, which doubles every asset. A `pub static` in a custom section
+    // survives without it.
     Ok(quote! {
-        #[used]
         #[link_section = "se.asset"]
         pub static SE_ASSET: [u8; include_bytes!(#lit).len()] = *include_bytes!(#lit);
-        #[used]
         #[link_section = "se.asset.kind"]
         pub static SE_ASSET_KIND: [u8; #n] = *#bytes;
     })

@@ -1,19 +1,16 @@
 # Changelog
 
-`Cargo.toml` itself has stayed at `0.1.0` since the engine's current
-workspace was cut (commit `3f565ae`, 2026-09-01) — nothing has been formally
-released. The versions below are introduced by this changelog to label the
-*entire* commit history, from the first commit (`25d0564`, 2026-03-09) to
-`HEAD`, so the shape of the project — including the parts that were later
-thrown away — stays legible. Numbering is sequential by era, not copied from
-the repo's own ad hoc checkpoint commits (`v0.21.0`, `v0.22.0`, `v23`, `v24`
-— these exist in the git log at different points and are called out by hash
-below where relevant; any resemblance to this changelog's own numbers is
-coincidental). Dates are the commits' own. Newest first.
 
-## [Unreleased]
+## [0.30.2] — 2026-12-04
 
-Nothing yet.
+### Changed
+- The web host switches games without reloading the page, keeps fetched files,
+  and downloads the next and previous games in the background.
+- The engine and a game's files download at the same time.
+- The Dockerfile's `test` stage clones `shinra-examples`.
+
+### Fixed
+- `se::asset!` stored every asset twice, doubling each asset module.
 
 ## [0.30.1] — 2026-12-04
 
