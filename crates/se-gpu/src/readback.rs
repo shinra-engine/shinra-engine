@@ -6,7 +6,8 @@
 
 use crate::{Gpu, GPU_BUDGET};
 use anyhow::Result;
-use std::time::{Duration, Instant};
+use crate::timer::Timer;
+use std::time::Duration;
 
 impl Gpu {
     /// The rendered image, RGBA8. Offscreen for now — a window is the same
@@ -16,7 +17,7 @@ impl Gpu {
     /// after a `replay()` then `pixels()` call pair, `last_cost()` reflects
     /// both.
     pub fn pixels(&self) -> Result<Vec<u8>> {
-        let start = Instant::now();
+        let start = Timer::start();
         let result = self.pixels_with_budget(GPU_BUDGET);
         self.last_cost.set(self.last_cost.get() + start.elapsed());
         result
@@ -51,13 +52,40 @@ impl Gpu {
             })?;
         let padded = slice.get_mapped_range().to_vec();
         self.target.readback.unmap();
-        // Drop the row padding the copy required.
+        Ok(self.unpad(&padded))
+    }
+
+    /// `pixels()` for a browser, where nothing may block: the map completes
+    /// through the event loop, so it is awaited instead of polled. Do not
+    /// replay another frame until this returns, since both use one buffer.
+    #[cfg(target_arch = "wasm32")]
+    pub async fn pixels_async(&self) -> Result<Vec<u8>> {
+        let slice = self.target.readback.slice(..);
+        let (done, wait) = crate::signal::signal();
+        slice.map_async(wgpu::MapMode::Read, move |r| done.send(r));
+        wait.await?;
+        let padded = slice.get_mapped_range().to_vec();
+        self.target.readback.unmap();
+        Ok(self.unpad(&padded))
+    }
+
+    /// Resolves once the GPU has finished everything submitted so far, so a
+    /// frame loop can avoid queueing work faster than it is done.
+    #[cfg(target_arch = "wasm32")]
+    pub async fn work_done(&self) {
+        let (done, wait) = crate::signal::signal();
+        self.queue.on_submitted_work_done(move || done.send(()));
+        wait.await
+    }
+
+    /// Drop the row padding the copy required.
+    fn unpad(&self, padded: &[u8]) -> Vec<u8> {
         let w = (self.target.width * 4) as usize;
         let stride = self.target.row_bytes as usize;
         let mut out = Vec::with_capacity(w * self.target.height as usize);
         for y in 0..self.target.height as usize {
             out.extend_from_slice(&padded[y * stride..y * stride + w]);
         }
-        Ok(out)
+        out
     }
 }

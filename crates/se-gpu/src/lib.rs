@@ -11,12 +11,16 @@
 //! reason the host does not compile a `contract.rs` in.
 
 pub mod command;
+mod device;
 mod history;
 mod pass;
 mod pipeline;
+pub mod present;
 mod readback;
 pub mod replay;
 pub mod resources;
+mod signal;
+mod timer;
 
 pub use replay::Report;
 pub use resources::Resource;
@@ -44,6 +48,8 @@ pub struct Gpu {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub adapter_name: String,
+    /// Which graphics API wgpu is really driving; `BrowserWebGpu` on the web.
+    pub backend: wgpu::Backend,
     target: Target,
     /// Offscreen targets 1..=8, created the first time a command names them
     /// and dropped wholesale by `resize()` so a stale size is never read.
@@ -86,126 +92,14 @@ pub const UNIFORM_BYTES: u32 = 256;
 pub const GPU_BUDGET: Duration = Duration::from_secs(2);
 
 pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+/// The present target: drawn into, copied out for readback, and sampled when
+/// a window or canvas blits it.
+pub(crate) const TARGET_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT
+    .union(wgpu::TextureUsages::COPY_SRC)
+    .union(wgpu::TextureUsages::TEXTURE_BINDING);
 pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 impl Gpu {
-    /// `shader` is `contract.wgsl` followed by the module's own `se.wgsl`, so
-    /// the shader's instance input is the component record itself.
-    pub fn new(
-        meta: &Meta,
-        shader: &str,
-        width: u32,
-        height: u32,
-    ) -> Result<Gpu> {
-        command::check_layout(meta)?;
-
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
-        let adapter =
-            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-                .map_err(|e| anyhow::anyhow!("no WebGPU adapter: {e:?}"))?;
-        let adapter_name = adapter.get_info().name.clone();
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))?;
-
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("contract.wgsl + se.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(shader.into()),
-        });
-
-        let bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: None,
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: true,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: &[&bind_layout],
-            push_constant_ranges: &[],
-        });
-        let (texture, view) = Self::make_texture(
-            &device,
-            width,
-            height,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        );
-        let row_bytes = (width * 4).div_ceil(256) * 256;
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: (row_bytes * height) as u64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("uniform"),
-            size: (UNIFORM_BYTES * UNIFORM_SLOTS) as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let instances = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("a column, verbatim"),
-            size: INSTANCE_BYTES as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
-        let white = resources::upload_texture(
-            &device,
-            &queue,
-            &resources::ImageData { width: 1, height: 1, rgba: vec![255; 4] },
-        )
-        .view;
-
-        Ok(Gpu {
-            device,
-            queue,
-            adapter_name,
-            target: Target { width, height, row_bytes, texture, view, readback },
-            offscreen: HashMap::new(),
-            depth: HashMap::new(),
-            module,
-            pipe_layout: layout,
-            pipelines: HashMap::new(),
-            bind_layout,
-            uniform,
-            instances,
-            resources: Vec::new(),
-            sampler,
-            white,
-            last_cost: Cell::new(Duration::ZERO),
-        })
-    }
-
     /// The pipeline for a draw of `column` in a pass with the given depth
     /// flag, built on first use.
     pub(crate) fn ensure_pipeline(
@@ -265,7 +159,7 @@ impl Gpu {
             &self.device,
             width,
             height,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            TARGET_USAGE,
         );
         let row_bytes = (width * 4).div_ceil(256) * 256;
         let readback = self.device.create_buffer(&wgpu::BufferDescriptor {

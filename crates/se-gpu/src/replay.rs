@@ -12,7 +12,7 @@ use crate::{Gpu, INSTANCE_BYTES, UNIFORM_BYTES, UNIFORM_SLOTS};
 use anyhow::{bail, Context, Result};
 use se_vm::world::{Meta, World, COLUMN_BYTES};
 use std::collections::{HashMap, HashSet};
-use std::time::Instant;
+use crate::timer::Timer;
 
 /// What one replayed frame did, so a caller can assert on it without reading
 /// pixels back.
@@ -45,7 +45,7 @@ impl Gpu {
         mem: &[u8],
         cmds: &[Command],
     ) -> Result<Report> {
-        let start = Instant::now();
+        let start = Timer::start();
         let result = self.replay_inner(meta, world, mem, cmds);
         self.last_cost.set(start.elapsed());
         result

@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>shinra</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 12px system-ui, sans-serif;
+         user-select: none; -webkit-user-select: none; touch-action: none; }
+  canvas { display: block; width: 100%; max-width: 640px; margin: 0 auto; aspect-ratio: 8 / 5; }
+  #bar, #pad { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; justify-content: center; align-items: center; }
+  button { min-width: 44px; height: 40px; background: #333; color: #eee; border: 1px solid #555;
+           border-radius: 6px; font-size: 14px; touch-action: none; }
+  button.on { background: #666; }
+  pre { margin: 4px; white-space: pre-wrap; }
+  .err { color: #f66; }
+</style>
+<div id="bar"><button id="prev">&#9664;</button><b id="name">…</b><button id="next">&#9654;</button></div>
+<canvas id="screen" width="320" height="200"></canvas>
+<div id="pad"></div>
+<pre id="status">loading…</pre>
+<script type="module" src="player.js"></script>

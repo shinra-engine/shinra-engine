@@ -1782,6 +1782,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "se-web"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "js-sys",
+ "se-contract",
+ "se-gpu",
+ "se-vm",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "wgpu",
+]
+
+[[package]]
 name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
