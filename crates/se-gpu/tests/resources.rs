@@ -4,7 +4,7 @@ use se_gpu::resources::{decode, decode_png, parse_obj};
 fn flat_normals_when_no_vn() {
     let m = parse_obj("v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nf 1 2 3\nf 2 4 3\n").unwrap();
     assert_eq!(m.vertices.len(), 6);
-    assert_eq!(&m.vertices[0][3..], &[0.0, 0.0, 1.0]);
+    assert_eq!(&m.vertices[0][3..6], &[0.0, 0.0, 1.0]);
 }
 
 #[test]
@@ -14,7 +14,7 @@ fn vn_is_used_and_quad_fans() {
     )
     .unwrap();
     assert_eq!(m.vertices.len(), 6);
-    assert_eq!(&m.vertices[5][3..], &[0.0, 0.0, -1.0]);
+    assert_eq!(&m.vertices[5][3..6], &[0.0, 0.0, -1.0]);
 }
 
 #[test]

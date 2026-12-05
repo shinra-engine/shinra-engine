@@ -4,10 +4,10 @@
 use anyhow::{bail, Context, Result};
 use image::ImageFormat;
 
-/// Triangle list; each vertex is position xyz then normal xyz.
+/// Triangle list; each vertex is position xyz, normal xyz, then uv.
 #[derive(Debug)]
 pub struct MeshData {
-    pub vertices: Vec<[f32; 6]>,
+    pub vertices: Vec<[f32; 8]>,
 }
 
 #[derive(Debug)]
@@ -70,7 +70,8 @@ fn flat_normal(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> [f32; 3] {
 }
 
 pub fn parse_obj(text: &str) -> Result<MeshData> {
-    let (mut pos, mut nor) = (Vec::<[f32; 3]>::new(), Vec::<[f32; 3]>::new());
+    let (mut pos, mut nor, mut uv) =
+        (Vec::<[f32; 3]>::new(), Vec::<[f32; 3]>::new(), Vec::<[f32; 2]>::new());
     let mut vertices = Vec::new();
     for (n, raw) in text.lines().enumerate() {
         let line = n + 1;
@@ -79,6 +80,7 @@ pub fn parse_obj(text: &str) -> Result<MeshData> {
         match parts.first().copied() {
             Some("v") => pos.push(floats(&parts[1..], line)?),
             Some("vn") => nor.push(floats(&parts[1..], line)?),
+            Some("vt") => uv.push(floats(&parts[1..], line)?),
             Some("f") => {
                 if parts.len() < 4 {
                     bail!("obj line {line}: a face needs at least 3 vertices");
@@ -87,20 +89,26 @@ pub fn parse_obj(text: &str) -> Result<MeshData> {
                 for p in &parts[1..] {
                     let mut f = p.split('/');
                     let v = index(f.next().unwrap_or(""), pos.len(), line)?;
-                    let _vt = f.next();
+                    let vt = match f.next() {
+                        Some(s) if !s.is_empty() => Some(index(s, uv.len(), line)?),
+                        _ => None,
+                    };
                     let vn = match f.next() {
                         Some(s) if !s.is_empty() => Some(index(s, nor.len(), line)?),
                         _ => None,
                     };
-                    corners.push((v, vn));
+                    corners.push((v, vt, vn));
                 }
                 for i in 1..corners.len() - 1 {
                     let tri = [corners[0], corners[i], corners[i + 1]];
                     let flat = flat_normal(pos[tri[0].0], pos[tri[1].0], pos[tri[2].0]);
-                    for (v, vn) in tri {
+                    for (v, vt, vn) in tri {
                         let p = pos[v];
                         let nn = vn.map_or(flat, |k| nor[k]);
-                        vertices.push([p[0], p[1], p[2], nn[0], nn[1], nn[2]]);
+                        let tc = vt.map_or([0.0, 0.0], |k| uv[k]);
+                        vertices.push([
+                            p[0], p[1], p[2], nn[0], nn[1], nn[2], tc[0], 1.0 - tc[1],
+                        ]);
                     }
                 }
             }
@@ -157,7 +165,7 @@ pub(crate) fn upload_mesh(device: &wgpu::Device, mesh: &MeshData) -> GpuMesh {
     GpuMesh { buffer, vertices: mesh.vertices.len() as u32 }
 }
 
-fn bytemuck_cast(v: &[[f32; 6]]) -> &[u8] {
-    // SAFETY: [f32; 6] has no padding and every bit pattern is a valid u8.
+fn bytemuck_cast(v: &[[f32; 8]]) -> &[u8] {
+    // SAFETY: [f32; 8] has no padding and every bit pattern is a valid u8.
     unsafe { std::slice::from_raw_parts(v.as_ptr() as *const u8, std::mem::size_of_val(v)) }
 }

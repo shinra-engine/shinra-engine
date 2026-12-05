@@ -5,6 +5,61 @@
 
 use super::*;
 
+/// task-300: `resolve_shown` must match a consumed reply to the screen size
+/// that was in flight when it was *sent*, never the size current when it is
+/// *received*. Every real tick calls it once with that tick's own
+/// `got_picture`/`sent`/`screen` — exactly the steady-state case task-291's
+/// fix landed in the wrong order for: a reply for tick N's send arrives on
+/// tick N+1, the very same tick that sends tick N+1's own (possibly
+/// resized) request.
+mod resolve_shown_tests {
+    use super::*;
+
+    #[test]
+    fn a_resize_between_two_ticks_does_not_relabel_the_older_ticks_reply() {
+        let mut inflight = None;
+        let mut shown = (0u32, 0u32);
+
+        // Tick 1: nothing was in flight yet, so no reply; send at 100x50.
+        shown = resolve_shown(&mut inflight, shown, false, true, (100, 50));
+        assert_eq!(shown, (0, 0), "no reply yet, so `shown` does not move");
+        assert_eq!(inflight, Some((100, 50)));
+
+        // Tick 2: a resize changes `screen` to 200x100 right as tick 1's
+        // reply (rendered at 100x50) arrives -- the worker was faster than
+        // the frame budget, the documented common case. Fixed order means
+        // this one call both resolves the waiting reply against tick 1's
+        // still-current `inflight` *and* records tick 2's own send,
+        // in that order.
+        shown = resolve_shown(&mut inflight, shown, true, true, (200, 100));
+        assert_eq!(shown, (100, 50), "the reply was rendered at tick 1's screen, not tick 2's");
+        assert_eq!(inflight, Some((200, 100)), "tick 2's own send is now the one outstanding");
+
+        // Tick 3: the worker replies to tick 2's request, and this tick's own
+        // send fails (channel still full / worker busy) -- the "stale
+        // picture stays" path. The consumed slot must be taken outright, not
+        // left holding tick 2's screen for a future reply to wrongly match.
+        shown = resolve_shown(&mut inflight, shown, true, false, (200, 100));
+        assert_eq!(shown, (200, 100));
+        assert_eq!(inflight, None, "the consumed slot is taken, not left stale behind a failed send");
+    }
+
+    #[test]
+    fn a_reply_with_nothing_in_flight_leaves_shown_at_its_last_value() {
+        let mut inflight = None;
+        let shown = resolve_shown(&mut inflight, (320, 180), true, false, (640, 360));
+        assert_eq!(shown, (320, 180), "no in-flight screen to resolve against; keep the last one shown");
+    }
+
+    #[test]
+    fn no_reply_this_tick_never_moves_shown_even_if_a_send_also_happens() {
+        let mut inflight = Some((100, 50));
+        let shown = resolve_shown(&mut inflight, (100, 50), false, true, (200, 100));
+        assert_eq!(shown, (100, 50), "shown only ever changes when a reply is actually consumed");
+        assert_eq!(inflight, Some((200, 100)), "the send still records its own screen for a later tick");
+    }
+}
+
 /// Drives `advance_steps` over a fixed `dt` sequence and records the
 /// `Clock` each simulated step would see, exactly as `run`'s loop does: a
 /// frame index that only ever increments once per step taken. `last_costs`

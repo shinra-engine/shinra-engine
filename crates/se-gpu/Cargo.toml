@@ -12,3 +12,11 @@ image.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 pollster.workspace = true
+
+# WebGL2 (SwiftShader/ANGLE) is the universal floor in a headless-Chromium
+# CI container with no special flags, same "headless software rendering is
+# normal, not a fallback" stance README.md already takes for the native
+# llvmpipe path. Additive to the workspace's default `webgpu` feature; wgpu
+# picks whichever backend the browser actually provides.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { workspace = true, features = ["webgl"] }
